@@ -14,6 +14,10 @@ if [ -z "$ADMIN_PW" ]; then
 fi
 printf '%s' "$ADMIN_PW" > /data/admin_password; chmod 600 /data/admin_password
 
+# sign-in secret and server id kept in /data, so phones stay signed in after an update or restart
+[ -s /data/couch_secret ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /data/couch_secret
+[ -s /data/couch_uuid ] || head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > /data/couch_uuid
+chmod 600 /data/couch_secret
 mkdir -p /data/couchdb /data/www /data/tailscale /data/repo /var/log/nginx /var/run/tailscale
 chown -R couchdb:couchdb /data/couchdb
 
@@ -23,11 +27,13 @@ cat > /opt/couchdb/etc/local.d/farm.ini <<INI
 database_dir = /data/couchdb
 view_index_dir = /data/couchdb
 single_node = true
+uuid = $(cat /data/couch_uuid)
 max_document_size = 8000000
 [chttpd]
 bind_address = 127.0.0.1
 port = 5984
 [chttpd_auth]
+secret = $(cat /data/couch_secret)
 ; stay signed in on a device for 400 days, and keep the sign-in fresh while it's used
 timeout = 34560000
 allow_persistent_cookies = true
