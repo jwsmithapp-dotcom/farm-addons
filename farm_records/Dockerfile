@@ -3,10 +3,11 @@ FROM couchdb:3.4.2
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # CouchDB comes with the base image. Add the web server, Tailscale, git and Python for the helper scripts.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends nginx git python3 jq curl ca-certificates gnupg iptables procps \
+ && apt-get install -y --no-install-recommends nginx git python3 jq curl ca-certificates gnupg iptables procps python3-pip \
  && curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
  && curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
  && apt-get update && apt-get install -y --no-install-recommends tailscale \
+ && pip3 install --no-cache-dir --break-system-packages rasterio numpy pillow \
  && rm -rf /var/lib/apt/lists/*
 COPY rootfs/ /
 RUN chmod +x /opt/farm/*.sh

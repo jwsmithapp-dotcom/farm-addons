@@ -11,7 +11,7 @@ fi
 git remote set-url origin "$URL"
 git -c credential.helper= fetch -q --depth 1 origin "$BR" 2>/tmp/fetch.err || { echo "[farm] can't reach GitHub: $(sed "s/${TOKEN}/***/g" /tmp/fetch.err | tail -1)"; exit 1; }
 NEW="$(git rev-parse FETCH_HEAD)"; OLD="$(cat /data/deployed 2>/dev/null || true)"
-[ "$NEW" = "$OLD" ] && exit 0
+SAME=0; [ "$NEW" = "$OLD" ] && SAME=1
 git checkout -q -f FETCH_HEAD
 # the app
 APPTREE="$(git rev-parse FETCH_HEAD:app 2>/dev/null || true)"
@@ -30,5 +30,14 @@ for f in imports/*.json; do
   grep -q "$sum" /data/imported && continue
   python3 /opt/farm/import.py "$f" && echo "$sum $f $(date +%F)" >> /data/imported
 done
+# one-off jobs: background imagery for the maps (each request file is run once)
+touch /data/requests-done
+for f in requests/*imagery*.json; do
+  [ -e "$f" ] || continue
+  sum="$(sha1sum "$f" | cut -c1-40)"
+  grep -q "$sum" /data/requests-done && continue
+  cp "$f" "/tmp/$(basename "$f")" && /opt/farm/imagery.sh "/tmp/$(basename "$f")" && echo "$sum $f $(date +%F)" >> /data/requests-done
+done
+[ "$SAME" = 1 ] && exit 0
 echo "$NEW" > /data/deployed
 echo "[farm] now running version ${NEW:0:7}: $(git log -1 --format=%s)"
