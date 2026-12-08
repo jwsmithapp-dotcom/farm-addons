@@ -1,0 +1,15 @@
+{
+ "what": "Official rivers, ditches, ponds and culverts for the maps",
+ "source": "water",
+ "origin": [
+  520000,
+  220000
+ ],
+ "bounds": [
+  1760.0,
+  110.0,
+  22500.0,
+  11160.0
+ ],
+ "pad": 800
+}
