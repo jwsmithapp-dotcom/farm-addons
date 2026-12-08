@@ -22,6 +22,9 @@ E0, N0 = req["origin"]
 if req.get("source") == "esri":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import imagery_esri; imagery_esri.run(req, out); sys.exit(0)
+if req.get("source") == "water":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import imagery_water; imagery_water.run(req, out); sys.exit(0)
 if req.get("source") == "lidar":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import imagery_lidar; imagery_lidar.run(req, out); sys.exit(0)
