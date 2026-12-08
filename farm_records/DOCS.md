@@ -12,5 +12,7 @@ Phones and tablets keep their own copy, so the app opens and works with no signa
 - **github_repo / github_token** – where approved changes come from and the nightly copy goes.
   The token is a fine-grained GitHub token with read and write access to the contents of that one repository.
 - **export_time** – when the nightly copy is sent (default 02:00).
+- **esri_api_key** – optional. A free ArcGIS Location Platform key with only *Basemaps* ticked, used to fetch the
+  sharp aerial photo behind the field maps. Keys last up to a year, so make a new one each December.
 
 Everything the add-on keeps is in Home Assistant's backups.
