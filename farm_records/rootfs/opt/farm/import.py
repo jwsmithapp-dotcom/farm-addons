@@ -2,7 +2,7 @@
 {"collection/id": {...}, ...}.  A record with the same id is replaced.  {"collection/id": null} deletes it."""
 import json, sys, base64, urllib.request
 O = json.load(open("/data/options.json"))
-AUTH = "Basic " + base64.b64encode("admin:" + open("/data/admin_password").read().strip().encode()).decode()
+AUTH = "Basic " + base64.b64encode(("admin:" + open("/data/admin_password").read().strip()).encode()).decode()
 def call(method, path, body=None):
     req = urllib.request.Request("http://127.0.0.1:5984/farm" + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Authorization": AUTH, "Content-Type": "application/json"})

@@ -1,7 +1,7 @@
 """Write every record to exports/: one JSON file with everything, plus easy-to-read CSVs of the main lists."""
 import json, sys, os, csv, base64, urllib.request, datetime
 O = json.load(open("/data/options.json"))
-AUTH = "Basic " + base64.b64encode("admin:" + open("/data/admin_password").read().strip().encode()).decode()
+AUTH = "Basic " + base64.b64encode(("admin:" + open("/data/admin_password").read().strip()).encode()).decode()
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
 req = urllib.request.Request("http://127.0.0.1:5984/farm/_all_docs?include_docs=true", headers={"Authorization": AUTH})
 rows = json.loads(urllib.request.urlopen(req).read())["rows"]
