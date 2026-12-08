@@ -53,27 +53,34 @@ tailscaled --state=/data/tailscale/tailscaled.state --socket=/var/run/tailscale/
 TS_PID=$!
 sleep 3
 HOST="$(opt .tailscale_hostname)"; KEY="$(opt .tailscale_authkey)"
-if tailscale status >/dev/null 2>&1; then
-  tailscale up --hostname="$HOST" >/dev/null 2>&1 || true
-elif [ -n "$KEY" ]; then
-  tailscale up --authkey="$KEY" --hostname="$HOST" || log "WARNING: Tailscale sign-in failed – check the auth key"
-else
-  log "Tailscale isn't signed in yet. Open this link to add it to your tailnet:"
-  tailscale up --hostname="$HOST" --qr=false 2>&1 | grep -o 'https://login.tailscale.com[^ ]*' | head -1 &
-fi
-tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2>&1 || log "WARNING: couldn't turn on the https address yet (it will retry)"
-
+ts_up() {
+  if tailscale status >/dev/null 2>&1; then return 0; fi
+  if [ -n "$KEY" ]; then
+    tailscale up --authkey="$KEY" --hostname="$HOST" >/tmp/tsup.log 2>&1 && return 0
+  else
+    # ask for a sign-in link and show it in the log
+    pgrep -f "tailscale up" >/dev/null || (tailscale up --hostname="$HOST" >/tmp/tsup.log 2>&1 &)
+    sleep 5
+  fi
+  URL="$(grep -o 'https://login.tailscale.com[^ ]*' /tmp/tsup.log 2>/dev/null | tail -1)"
+  [ -n "$URL" ] && log "Tailscale isn't signed in yet – open this link to approve it: $URL"
+  return 1
+}
+ts_serve() { tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2>&1; }
+ts_up && ts_serve
 # ---- keep things up to date ----
 /opt/farm/update.sh || true
 EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""
-log "running – the app is at https://${HOST}.$(tailscale status --json 2>/dev/null | jq -r '.MagicDNSSuffix // "your-tailnet.ts.net"')"
+tailscale status >/dev/null 2>&1 && log "running – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"
 while true; do
   for p in $COUCH_PID $NGINX_PID $TS_PID; do
     if ! kill -0 "$p" 2>/dev/null; then log "a service stopped – restarting the add-on"; exit 1; fi
   done
+  # until Tailscale is signed in, check every 30 seconds; after that every 5 minutes
+  if ! tailscale status >/dev/null 2>&1; then sleep 30; ts_up && { ts_serve; log "Tailscale signed in – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"; }; continue; fi
   sleep 300
   /opt/farm/update.sh || true
-  tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2>&1 || true
+  ts_serve || true
   NOW="$(date +%H:%M)"; TODAY="$(date +%F)"
   if [[ "$NOW" > "$EXPORT_AT" || "$NOW" == "$EXPORT_AT" ]] && [ "$LAST_EXPORT" != "$TODAY" ]; then
     /opt/farm/export.sh && LAST_EXPORT="$TODAY"
