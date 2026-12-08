@@ -1,7 +1,7 @@
 """First-start and every-start setup: system databases, the farm database, who may use it, and the users from the add-on settings."""
 import json, base64, urllib.request, urllib.error
 O = json.load(open("/data/options.json"))
-AUTH = "Basic " + base64.b64encode(f"admin:{O['admin_password']}".encode()).decode()
+AUTH = "Basic " + base64.b64encode("admin:" + open("/data/admin_password").read().strip().encode()).decode()
 def call(method, path, body=None, ok=(200, 201, 202)):
     req = urllib.request.Request("http://127.0.0.1:5984" + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),

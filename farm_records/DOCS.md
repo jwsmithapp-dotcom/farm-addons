@@ -4,7 +4,7 @@ Runs the J W Smith & Sons field records app on this Home Assistant box, with its
 Phones and tablets keep their own copy, so the app opens and works with no signal and syncs here when it can.
 
 ## Settings
-- **admin_password** – the database's own admin password. Make it long; you'll rarely need it.
+- **admin_password** – optional. Leave it blank and the add-on makes up its own and keeps it.
 - **users** – one entry per person: `name` (lower case, no spaces), `password`, `fullname`, `role`:
   `owner` (Michael), `editor` (can approve and change things), `worker` (Richard's job screen), `viewer` (look only).
 - **tailscale_authkey** – a one-off key from the Tailscale admin page (Settings → Keys → Generate auth key).

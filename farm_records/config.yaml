@@ -24,7 +24,7 @@ schema:
   github_repo: str
   github_branch: str
   github_token: password
-  admin_password: password
+  admin_password: password?
   export_time: match(^\d\d:\d\d$)
   users:
     - name: match(^[a-z][a-z0-9_-]*$)

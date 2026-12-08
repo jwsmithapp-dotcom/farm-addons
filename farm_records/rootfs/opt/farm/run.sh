@@ -6,8 +6,13 @@ OPT=/data/options.json
 opt() { jq -r "$1 // empty" "$OPT"; }
 log() { echo "[farm] $(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
+# database admin password: the one in the settings if given, otherwise one made up and kept in /data
 ADMIN_PW="$(opt .admin_password)"
-if [ -z "$ADMIN_PW" ]; then log "Set an admin password in the add-on's Configuration tab, then start it again."; sleep 3600; exit 1; fi
+if [ -z "$ADMIN_PW" ]; then
+  [ -s /data/admin_password ] || head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' > /data/admin_password
+  ADMIN_PW="$(cat /data/admin_password)"
+fi
+printf '%s' "$ADMIN_PW" > /data/admin_password; chmod 600 /data/admin_password
 
 mkdir -p /data/couchdb /data/www /data/tailscale /data/repo /var/log/nginx /var/run/tailscale
 chown -R couchdb:couchdb /data/couchdb
