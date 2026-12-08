@@ -16,3 +16,9 @@ Phones and tablets keep their own copy, so the app opens and works with no signa
   sharp aerial photo behind the field maps. Keys last up to a year, so make a new one each December.
 
 Everything the add-on keeps is in Home Assistant's backups.
+
+## One-off jobs (for Claude)
+A job the server should run once (map imagery, height data, water data…) can ship inside the add-on as
+`rootfs/opt/farm/jobs/<date>-imagery-<what>.json`, so a new ability and its first run arrive in a single update –
+no separate request in the Farm-records repo. Each job file runs once (tracked in /data/requests-done) and its
+results go to the `imagery` branch of Farm-records. Files in Farm-records `requests/` still work too.

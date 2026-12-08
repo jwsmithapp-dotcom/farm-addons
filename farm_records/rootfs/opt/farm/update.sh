@@ -30,9 +30,10 @@ for f in imports/*.json; do
   grep -q "$sum" /data/imported && continue
   python3 /opt/farm/import.py "$f" && echo "$sum $f $(date +%F)" >> /data/imported
 done
-# one-off jobs: background imagery for the maps (each request file is run once)
+# one-off jobs: background imagery for the maps (each request file is run once) – from the app repo's
+# requests/ folder, or shipped inside the add-on (/opt/farm/jobs) so a new ability and its first job come in one update
 touch /data/requests-done
-for f in requests/*imagery*.json; do
+for f in requests/*imagery*.json /opt/farm/jobs/*imagery*.json; do
   [ -e "$f" ] || continue
   sum="$(sha1sum "$f" | cut -c1-40)"
   grep -q "$sum" /data/requests-done && continue
