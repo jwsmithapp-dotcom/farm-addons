@@ -67,7 +67,7 @@ ts_up() {
   return 1
 }
 ts_serve() { tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2>&1; }
-ts_up && ts_serve
+ts_up && ts_serve && SERVING=1
 # ---- keep things up to date ----
 /opt/farm/update.sh || true
 EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""
@@ -76,8 +76,10 @@ while true; do
   for p in $COUCH_PID $NGINX_PID $TS_PID; do
     if ! kill -0 "$p" 2>/dev/null; then log "a service stopped – restarting the add-on"; exit 1; fi
   done
-  # until Tailscale is signed in, check every 30 seconds; after that every 5 minutes
-  if ! tailscale status >/dev/null 2>&1; then sleep 30; ts_up && { ts_serve; log "Tailscale signed in – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"; }; continue; fi
+  # until Tailscale is signed in, check every 30 seconds (showing the sign-in link);
+  # as soon as it is, switch on the https address; after that check for updates every 5 minutes
+  if ! tailscale status >/dev/null 2>&1; then ts_up || { sleep 30; continue; }; fi
+  if [ -z "${SERVING:-}" ]; then ts_serve && { SERVING=1; log "Tailscale signed in – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"; }; fi
   sleep 300
   /opt/farm/update.sh || true
   ts_serve || true
