@@ -7,6 +7,7 @@ The request (a file in the app repo's requests/ folder) gives the map's grid ori
 pixel size and the area of each block in map units (metres from the origin). This finds the clearest recent
 Sentinel-2 scene over the farm (Element 84 Earth Search, open data on AWS), cuts each block out on the map's own
 grid, and writes OUTDIR/<block>.jpg plus OUTDIR/meta.json.  Contains modified Copernicus Sentinel data.
+With "source": "esri" in the request, the sharp aerial photo comes from Esri World Imagery instead (imagery_esri.py).
 """
 import json, sys, os, urllib.request
 import numpy as np
@@ -18,6 +19,9 @@ from PIL import Image, ImageFilter
 
 req = json.load(open(sys.argv[1])); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 E0, N0 = req["origin"]
+if req.get("source") == "esri":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import imagery_esri; imagery_esri.run(req, out); sys.exit(0)
 STAC = "https://earth-search.aws.element84.com/v1/search"
 body = {"collections": ["sentinel-2-l2a"], "bbox": req["bbox"], "datetime": req["datetime"],
         "query": {"eo:cloud_cover": {"lt": req.get("maxcloud", 5)}}, "limit": 60,
