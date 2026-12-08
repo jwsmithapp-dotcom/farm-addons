@@ -22,6 +22,9 @@ E0, N0 = req["origin"]
 if req.get("source") == "esri":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import imagery_esri; imagery_esri.run(req, out); sys.exit(0)
+if req.get("source") == "lidar":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import imagery_lidar; imagery_lidar.run(req, out); sys.exit(0)
 STAC = "https://earth-search.aws.element84.com/v1/search"
 body = {"collections": ["sentinel-2-l2a"], "bbox": req["bbox"], "datetime": req["datetime"],
         "query": {"eo:cloud_cover": {"lt": req.get("maxcloud", 5)}}, "limit": 60,
