@@ -1,0 +1,2 @@
+build_from:
+  amd64: couchdb:3.4.2
