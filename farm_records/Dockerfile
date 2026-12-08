@@ -1,5 +1,6 @@
-ARG BUILD_FROM
-FROM ${BUILD_FROM}
+# Built on the official CouchDB image (Debian). Home Assistant's own base image isn't used.
+FROM couchdb:3.4.2
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # CouchDB comes with the base image. Add the web server, Tailscale, git and Python for the helper scripts.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends nginx git python3 jq curl ca-certificates gnupg iptables \
