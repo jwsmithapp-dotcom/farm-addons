@@ -9,6 +9,11 @@ Phones and tablets keep their own copy, so the app opens and works with no signa
   `owner` (Michael), `editor` (can approve and change things), `worker` (Richard's job screen), `viewer` (look only).
 - **tailscale_authkey** – a one-off key from the Tailscale admin page (Settings → Keys → Generate auth key).
   Only needed the first time.
+- **public_link** – off: only devices signed in to your Tailscale can open the app. On: Tailscale Funnel puts the
+  same https address on the open internet, so phones without Tailscale can use it – everyone still has to sign in
+  with their app name and password, so make those passwords strong. Only the app, sign-in and the farm records are
+  reachable; the database admin pages are shut off. Switch it off again and the app is private straight away.
+  Needs Funnel allowed in the Tailscale admin page (if it isn't, the add-on log shows the link to allow it).
 - **github_repo / github_token** – where approved changes come from and the nightly copy goes.
   The token is a fine-grained GitHub token with read and write access to the contents of that one repository.
 - **export_time** – when the nightly copy is sent (default 02:00).
