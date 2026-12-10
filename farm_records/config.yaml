@@ -1,5 +1,5 @@
 name: Farm Records
-version: "1.4.1"
+version: "1.5.0"
 slug: farm_records
 description: J W Smith & Sons field records – works offline on phones and tablets, syncs here when there's signal
 url: https://github.com/jwsmithapp-dotcom/farm-addons
@@ -12,6 +12,7 @@ backup: hot
 options:
   tailscale_hostname: farmrecords
   tailscale_authkey: ""
+  public_link: false
   github_repo: jwsmithapp-dotcom/farm-records
   github_branch: main
   github_token: ""
@@ -22,6 +23,7 @@ options:
 schema:
   tailscale_hostname: str
   tailscale_authkey: password?
+  public_link: bool
   github_repo: str
   github_branch: str
   github_token: password

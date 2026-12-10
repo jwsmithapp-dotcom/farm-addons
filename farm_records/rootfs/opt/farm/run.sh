@@ -72,8 +72,27 @@ ts_up() {
   [ -n "$URL" ] && log "Tailscale isn't signed in yet – open this link to approve it: $URL"
   return 1
 }
-ts_serve() { tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2>&1; }
-ts_up && ts_serve && SERVING=1
+PUBLIC="$(opt .public_link)"
+# private (Tailscale devices only) unless public_link is switched on, then Tailscale Funnel puts the same address
+# on the open internet so phones without Tailscale can use it (still needs an app sign-in)
+ts_serve() {
+  if [ "$PUBLIC" = "true" ]; then
+    if timeout 30 tailscale funnel --bg --https=443 http://127.0.0.1:8099 >/tmp/tsfunnel.log 2>&1; then return 0; fi
+    log "couldn't switch on the public link – still private for now. Tailscale said: $(tr '\n' ' ' </tmp/tsfunnel.log | tail -c 400)"
+  fi
+  tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2>&1
+}
+# first time after a start: clear any old setting (so switching public_link off really takes it off the internet)
+ts_first() {
+  tailscale serve reset >/dev/null 2>&1
+  ts_serve || return 1
+  if [ "$PUBLIC" = "true" ] && tailscale funnel status 2>/dev/null | grep -qi funnel; then
+    log "public link ON – anyone can reach the sign-in page at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix) (give it up to 10 minutes the first time)"
+  else
+    log "public link off – only devices on your Tailscale can reach the app"
+  fi
+}
+ts_up && ts_first && SERVING=1
 # ---- keep things up to date ----
 /opt/farm/update.sh || true
 EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""
@@ -85,7 +104,7 @@ while true; do
   # until Tailscale is signed in, check every 30 seconds (showing the sign-in link);
   # as soon as it is, switch on the https address; after that check for updates every 5 minutes
   if ! tailscale status >/dev/null 2>&1; then ts_up || { sleep 30; continue; }; fi
-  if [ -z "${SERVING:-}" ]; then ts_serve && { SERVING=1; log "Tailscale signed in – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"; }; fi
+  if [ -z "${SERVING:-}" ]; then ts_first && { SERVING=1; log "Tailscale signed in – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"; }; fi
   sleep 300
   /opt/farm/update.sh || true
   ts_serve || true
