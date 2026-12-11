@@ -33,7 +33,7 @@ Richard's spray jobs). Wind is saved in mph whatever units Home Assistant shows;
   humidity, rain rate, daily/yearly/total rain, pressure, solar radiation, UV, batteries). The add-on log lists which
   sensor it used for each reading when it starts.
 - **weather_sensors** – optional, only if it picks the wrong sensor. One line per reading, `key=sensor.entity_id`, e.g.
-  `ws=sensor.gw1200b_wind_speed`. Keys: `ws` wind, `wg` gust, `wd` direction, `t` temperature, `rh` humidity,
+  `ws=sensor.gw1200a_wind_speed`. Keys: `ws` wind, `wg` gust, `wd` direction, `t` temperature, `rh` humidity,
   `rr` rain rate, `rd` daily rain, `total` total rain, `yearly` yearly rain, `p` pressure, `sr` solar radiation, `uv` UV.
 - Readings are kept as `weather/live` and one record per day (`weather/dYYYY-MM-DD`, a row every 5 minutes, times in UTC).
   The nightly copy adds `exports/weather.csv` and `exports/rain-daily.csv`.

@@ -23,7 +23,7 @@ try:
     O = json.load(open("/data/options.json"))
 except Exception:
     O = {}
-# optional: pin a reading to a named Home Assistant sensor, e.g. "ws=sensor.gw1200b_wind_speed"
+# optional: pin a reading to a named Home Assistant sensor, e.g. "ws=sensor.gw1200a_wind_speed"
 OVERRIDE = dict(x.split("=", 1) for x in (O.get("weather_sensors") or []) if "=" in x)
 try:
     PW = open(os.environ.get("ADMIN_PW_FILE", "/data/admin_password")).read().strip()
@@ -122,6 +122,12 @@ def pick(states, ids):
         if ent in by:
             found[key] = by[ent]
     cand = [s for e, s in sorted(by.items()) if ids is None or e in ids]
+    # keep to the station's own sensors (e.g. sensor.gw1200a_…), so a thermostat's humidity or the air con's
+    # outside temperature can never be picked up by mistake
+    ws = found.get("ws") or next((s for s in cand if s["entity_id"].endswith("_wind_speed")), None)
+    if ws:
+        pre = ws["entity_id"][: -len("wind_speed")]
+        cand = [s for s in cand if s["entity_id"].startswith(pre)]
     for key, pat in WANT:
         if key in found:
             continue
