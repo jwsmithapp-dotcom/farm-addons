@@ -1,5 +1,5 @@
 name: Farm Records
-version: "1.4.1"
+version: "1.5.0"
 slug: farm_records
 description: J W Smith & Sons field records – works offline on phones and tablets, syncs here when there's signal
 url: https://github.com/jwsmithapp-dotcom/farm-addons
@@ -9,6 +9,10 @@ init: false
 startup: application
 boot: auto
 backup: hot
+ports:
+  8098/tcp: 8098
+ports_description:
+  8098/tcp: Weather station (Ecowitt gateway "Customized" upload)
 options:
   tailscale_hostname: farmrecords
   tailscale_authkey: ""
@@ -18,6 +22,7 @@ options:
   admin_password: ""
   export_time: "02:00"
   esri_api_key: ""
+  weather_passkey: ""
   users: []
 schema:
   tailscale_hostname: str
@@ -28,6 +33,7 @@ schema:
   admin_password: password?
   export_time: match(^\d\d:\d\d$)
   esri_api_key: password?
+  weather_passkey: str?
   users:
     - name: match(^[a-z][a-z0-9_-]*$)
       password: password

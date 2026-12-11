@@ -21,4 +21,16 @@ table("grain", ["id", "k", "date", "crop", "hy", "t", "store", "split", "buyer",
 table("deliveries", ["id", "date", "sup", "store", "p", "mapp", "q"])
 table("checks", ["id", "date", "store", "p", "counted"])
 table("changes", ["id", "kind", "field", "year", "from", "to", "st", "by", "at", "why"])
+# weather: every 5-minute row, and rain per day (for the water model)
+days = sorted(k for k in recs if k.startswith("weather/d") and isinstance(recs[k], dict))
+with open(os.path.join(out, "weather.csv"), "w", newline="", encoding="utf-8") as f, \
+     open(os.path.join(out, "rain-daily.csv"), "w", newline="", encoding="utf-8") as g:
+    w = csv.writer(f); w.writerow(["date_utc", "time_utc", "temp_c", "humidity_pc", "wind_mph", "gust_mph", "wind_from_deg",
+                                   "rain_mm", "rain_rate_mm_h", "light_w_m2", "uv", "pressure_hpa", "readings"])
+    r = csv.writer(g); r.writerow(["date_utc", "rain_mm", "rows"])
+    for k in days:
+        d = recs[k]
+        for row in d.get("rows", []):
+            w.writerow([d.get("date")] + ["" if v is None else v for v in row])
+        r.writerow([d.get("date"), d.get("rain"), len(d.get("rows", []))])
 print(f"[farm] exported {len(recs)} records")
