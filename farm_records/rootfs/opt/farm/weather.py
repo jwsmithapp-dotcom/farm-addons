@@ -1,25 +1,30 @@
-"""Weather station receiver.
+"""Weather station reader.
 
-The farm's Ecowitt gateway (GW1200, set up under "Weather Services > Customized", protocol Ecowitt)
-posts its readings here about once a minute. This keeps them in the farm records:
+The farm's Ecowitt gateway (GW1200) already sends its readings to Home Assistant's own Ecowitt integration
+(the gateway has only one custom upload slot, so it stays pointed at Home Assistant). This add-on reads those
+sensors from Home Assistant about once a minute and keeps them in the farm records:
 
   weather/live          the latest reading (the app's live panel)
   weather/d2026-12-11   one record per day (UTC), a row every 5 minutes: kept for good, rainfall included
 
 Units saved: °C, %, mph (wind, as the spray code of practice uses), degrees (where the wind comes FROM),
-mm and mm/h (rain), hPa, W/m² (light), UV index.  Times are UTC; the app shows UK time.
+mm and mm/h (rain), hPa, W/m² (light), UV index – whatever units Home Assistant shows them in.
+Times are UTC; the app shows UK time.
 """
 import json, base64, math, os, sys, threading, time, datetime, urllib.request, urllib.error, urllib.parse
-from http.server import HTTPServer, BaseHTTPRequestHandler
+import re
 
-PORT = int(os.environ.get("WEATHER_PORT", "8098"))
+HA = os.environ.get("HA_API", "http://supervisor/core/api")
+HA_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
+EVERY = int(os.environ.get("WEATHER_EVERY", "60"))
 COUCH = os.environ.get("COUCH", "http://127.0.0.1:5984/farm")
 STATE = os.environ.get("WEATHER_STATE", "/data/weather_state.json")
 try:
     O = json.load(open("/data/options.json"))
 except Exception:
     O = {}
-PASSKEY = (O.get("weather_passkey") or "").strip()
+# optional: pin a reading to a named Home Assistant sensor, e.g. "ws=sensor.gw1200b_wind_speed"
+OVERRIDE = dict(x.split("=", 1) for x in (O.get("weather_sensors") or []) if "=" in x)
 try:
     PW = open(os.environ.get("ADMIN_PW_FILE", "/data/admin_password")).read().strip()
 except Exception:
@@ -73,36 +78,130 @@ def r1(v, n=1):
     return None if v is None else round(v, n)
 
 
-def convert(f):
-    """Ecowitt protocol (imperial) -> metric reading."""
-    F = lambda k: num(f, k)
-    c = lambda x: None if x is None else (x - 32) * 5 / 9
-    mm = lambda x: None if x is None else x * 25.4
-    when = f.get("dateutc") or ""
+# ---- reading the sensors from Home Assistant
+def ha(method, path, body=None):
+    req = urllib.request.Request(HA + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + HA_TOKEN, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        raw = r.read()
     try:
-        at = datetime.datetime.strptime(when, "%Y-%m-%d %H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+        return json.loads(raw)
     except ValueError:
-        at = datetime.datetime.now(datetime.timezone.utc)
-    # a gateway clock that is badly out is ignored in favour of the server's
+        return raw.decode("utf-8", "replace")
+
+
+# which Ecowitt sensor is which (the integration names them "<station> wind speed", "<station> daily rain" …)
+WANT = [
+    ("ws", r"wind_speed$"), ("wg", r"wind_gust$"), ("wd", r"wind_direction$"), ("maxgust", r"max(imum)?_daily_gust$"),
+    ("t", r"outdoor_temperature$"), ("t", r"temperature$"), ("rh", r"outdoor_humidity$"), ("rh", r"humidity$"),
+    ("rr", r"rain_rate$"), ("rd", r"daily_rain$"), ("re", r"event_rain$"),
+    ("total", r"total_rain$"), ("yearly", r"yearly_rain$"),
+    ("p", r"relative_pressure$"), ("pabs", r"absolute_pressure$"),
+    ("sr", r"solar_radiation$"), ("uv", r"uv(_index)?$"),
+    ("tin", r"indoor_temperature$"), ("rhin", r"indoor_humidity$"),
+]
+
+
+def ecowitt_ids():
+    """The sensors that belong to Home Assistant's Ecowitt integration (all sensors if that can't be asked)."""
+    try:
+        out = ha("POST", "/template", {"template": "{{ integration_entities('ecowitt') | list | tojson }}"})
+        ids = json.loads(out) if isinstance(out, str) else out
+        if isinstance(ids, list) and ids:
+            return set(ids)
+    except Exception as e:
+        log("couldn't ask Home Assistant for the Ecowitt sensors, looking at all of them:", repr(e))
+    return None
+
+
+def pick(states, ids):
+    """Map each reading to one Home Assistant sensor."""
+    by = {s["entity_id"]: s for s in states if s["entity_id"].startswith("sensor.")}
+    found = {}
+    for key, ent in OVERRIDE.items():
+        if ent in by:
+            found[key] = by[ent]
+    cand = [s for e, s in sorted(by.items()) if ids is None or e in ids]
+    for key, pat in WANT:
+        if key in found:
+            continue
+        for s in cand:
+            obj = s["entity_id"].split(".", 1)[1]
+            if key == "rh" and "indoor" in obj:
+                continue
+            if key == "t" and ("indoor" in obj or "dew" in obj or "feels" in obj or "heat" in obj or "chill" in obj):
+                continue
+            if re.search(pat, obj):
+                found[key] = s
+                break
+    found["batt"] = [s for s in cand if "battery" in s["entity_id"]]
+    return found
+
+
+def val(s):
+    if not s or s.get("state") in (None, "", "unknown", "unavailable"):
+        return None
+    try:
+        v = float(s["state"])
+        return v if math.isfinite(v) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def unit(s):
+    return ((s or {}).get("attributes") or {}).get("unit_of_measurement") or ""
+
+
+def to_mph(s):
+    v, u = val(s), unit(s).lower().replace(" ", "")
+    if v is None:
+        return None
+    return v * {"mph": 1, "km/h": 0.621371, "kmh": 0.621371, "m/s": 2.236936, "kn": 1.150779, "kt": 1.150779, "ft/s": 0.681818}.get(u, 1)
+
+
+def to_c(s):
+    v, u = val(s), unit(s)
+    if v is None:
+        return None
+    return (v - 32) * 5 / 9 if "F" in u else v
+
+
+def to_mm(s):
+    v, u = val(s), unit(s).lower().replace(" ", "")
+    if v is None:
+        return None
+    return v * (25.4 if u.startswith("in") else 10 if u.startswith("cm") else 1)
+
+
+def to_hpa(s):
+    v, u = val(s), unit(s).lower().replace(" ", "")
+    if v is None:
+        return None
+    return v * {"hpa": 1, "mbar": 1, "inhg": 33.8639, "kpa": 10, "pa": 0.01, "mmhg": 1.33322, "psi": 68.9476}.get(u, 1)
+
+
+def reading(m):
+    """Home Assistant sensors -> one metric reading, or None if nothing has changed since last time."""
+    if "ws" not in m and "t" not in m:
+        return None
+    stamp = max((s.get("last_updated") or "") for k, s in m.items() if k != "batt")
     now = datetime.datetime.now(datetime.timezone.utc)
-    if abs((at - now).total_seconds()) > 900:
-        at = now
-    p = F("baromrelin")
-    rain_counter, counter_kind = None, None
-    for k in ("totalrainin", "yearlyrainin", "dailyrainin"):
-        if F(k) is not None:
-            rain_counter, counter_kind = mm(F(k)), k
+    rain_counter, kind = None, None
+    for k in ("total", "yearly", "rd"):
+        if val(m.get(k)) is not None:
+            rain_counter, kind = to_mm(m[k]), k
             break
-    batt = {k: f[k] for k in f if k.endswith("batt") or k.startswith("batt")}
-    return {
-        "at": at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "t": r1(c(F("tempf"))), "rh": r1(F("humidity"), 0),
-        "ws": r1(F("windspeedmph")), "wg": r1(F("windgustmph")), "wd": r1(F("winddir"), 0),
-        "rr": r1(mm(F("rainratein"))), "rd": r1(mm(F("dailyrainin"))), "re": r1(mm(F("eventrainin"))),
-        "sr": r1(F("solarradiation")), "uv": r1(F("uv")), "p": r1(None if p is None else p * 33.8639),
-        "tin": r1(c(F("tempinf"))), "rhin": r1(F("humidityin"), 0), "maxgust": r1(F("maxdailygust")),
-        "station": f.get("stationtype") or f.get("model") or "", "batt": batt,
-        "_counter": rain_counter, "_kind": counter_kind,
+    p = m.get("p") or m.get("pabs")
+    return stamp, {
+        "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "t": r1(to_c(m.get("t"))), "rh": r1(val(m.get("rh")), 0),
+        "ws": r1(to_mph(m.get("ws"))), "wg": r1(to_mph(m.get("wg"))), "wd": r1(val(m.get("wd")), 0),
+        "rr": r1(to_mm(m.get("rr"))), "rd": r1(to_mm(m.get("rd"))), "re": r1(to_mm(m.get("re"))),
+        "sr": r1(val(m.get("sr"))), "uv": r1(val(m.get("uv"))), "p": r1(to_hpa(p)),
+        "tin": r1(to_c(m.get("tin"))), "rhin": r1(val(m.get("rhin")), 0), "maxgust": r1(to_mph(m.get("maxgust"))),
+        "station": "Home Assistant (Ecowitt)",
+        "batt": {s["entity_id"].split(".", 1)[1]: s.get("state") for s in m.get("batt", [])},
+        "_counter": rain_counter, "_kind": kind,
     }
 
 
@@ -137,7 +236,7 @@ class Store:
         self.state["lastkind"] = kind
         inc = cnt - last
         if inc < 0:  # the counter reset (midnight, new year or a gateway restart)
-            inc = cnt if kind != "totalrainin" else 0.0
+            inc = cnt if kind != "total" else 0.0
         return inc if inc < 100 else 0.0  # ignore a silly jump
 
     def add(self, r):
@@ -191,27 +290,30 @@ class Store:
 STORE = Store()
 
 
-class Handler(BaseHTTPRequestHandler):
-    def do_POST(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(min(n, 65536)).decode("utf-8", "replace")
-        f = {k: v[-1] for k, v in urllib.parse.parse_qs(body).items()}
-        if PASSKEY and f.get("PASSKEY") != PASSKEY:
-            self.send_response(403); self.end_headers(); return
-        if "tempf" not in f and "windspeedmph" not in f:
-            self.send_response(400); self.end_headers(); return
+def poll():
+    """Read the sensors once a minute; find them again every hour in case they were renamed."""
+    ids, mapped_at, last, warned = None, 0, None, 0
+    while True:
         try:
-            with LOCK:
-                STORE.add(convert(f))
-        except Exception as e:  # never stop the receiver over one bad reading
-            log("problem with a reading:", repr(e))
-        self.send_response(200); self.send_header("Content-Type", "text/plain"); self.end_headers()
-        self.wfile.write(b"OK")
-
-    do_GET = lambda self: (self.send_response(200), self.end_headers(), self.wfile.write(b"Farm Records weather receiver"))
-
-    def log_message(self, *a):
-        pass
+            if time.time() - mapped_at > 3600:
+                ids, mapped_at = ecowitt_ids(), time.time()
+            m = pick(ha("GET", "/states"), ids)
+            if time.time() - mapped_at < EVERY + 5:
+                log("using " + ", ".join(f"{k}={s['entity_id']}" for k, s in sorted(m.items()) if k != "batt"))
+            got = reading(m)
+            if got is None:
+                if time.time() - warned > 3600:
+                    log("no Ecowitt wind or temperature sensor found in Home Assistant yet")
+                    warned = time.time()
+            elif got[0] != last:
+                last = got[0]
+                with LOCK:
+                    STORE.add(got[1])
+        except Exception as e:  # Home Assistant restarting, network blip … try again next minute
+            if time.time() - warned > 600:
+                log("couldn't read Home Assistant:", repr(e))
+                warned = time.time()
+        time.sleep(EVERY)
 
 
 def flusher():
@@ -227,6 +329,10 @@ def flusher():
 
 
 if __name__ == "__main__":
+    if not HA_TOKEN:
+        log("no Home Assistant access (homeassistant_api) – weather not read")
+        while True:
+            time.sleep(86400)
     threading.Thread(target=flusher, daemon=True).start()
-    log(f"listening on port {PORT} for the weather station")
-    HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    log("reading the weather station from Home Assistant every", EVERY, "seconds")
+    poll()

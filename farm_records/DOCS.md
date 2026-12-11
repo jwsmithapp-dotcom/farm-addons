@@ -24,18 +24,16 @@ no separate request in the Farm-records repo. Each job file runs once (tracked i
 results go to the `imagery` branch of Farm-records. Files in Farm-records `requests/` still work too.
 
 ## Weather station (Ecowitt GW1202)
-The add-on takes the station's readings straight off the farm Wi-Fi, keeps them in the records and the app shows them
-(Weather tab, and the weather stamp on Richard's spray jobs). Nothing goes through the internet for this.
+The weather station's gateway already sends its readings to Home Assistant's own **Ecowitt** integration, and it has
+only one custom upload slot, so leave its upload settings as they are. The add-on reads those sensors from Home
+Assistant once a minute, keeps them in the records, and the app shows them (Weather tab, and the weather stamp on
+Richard's spray jobs). Wind is saved in mph whatever units Home Assistant shows; temperatures in °C, rain in mm.
 
-Set the gateway up once, in the **Ecowitt app** on your phone (same Wi-Fi as the gateway):
-1. Add the GW1200 gateway in the app and connect it to the farm Wi-Fi, as Ecowitt's instructions say.
-2. Open the gateway → **Others** (or **More**) → **DIY Upload Servers** → **Customized** and fill in:
-   - **Customized:** Enable · **Protocol:** Ecowitt
-   - **Server IP / Hostname:** the Home Assistant box's address on the farm network (Settings → System → Network in Home Assistant, e.g. `192.168.1.50`)
-   - **Path:** `/data/report/` · **Port:** `8098` · **Upload interval:** `60` seconds
-3. Save. Within a minute the app's **Weather** tab shows "Live".
-
-- **weather_passkey** – optional. Leave it blank. If it's filled in, only a gateway sending that PASSKEY is accepted.
-- The add-on listens on port 8098 (shown under the add-on's *Network* settings). Don't change it unless the gateway is changed to match.
+- Nothing to set up: the add-on finds the Ecowitt sensors itself (wind speed, gust, direction, outdoor temperature and
+  humidity, rain rate, daily/yearly/total rain, pressure, solar radiation, UV, batteries). The add-on log lists which
+  sensor it used for each reading when it starts.
+- **weather_sensors** – optional, only if it picks the wrong sensor. One line per reading, `key=sensor.entity_id`, e.g.
+  `ws=sensor.gw1200b_wind_speed`. Keys: `ws` wind, `wg` gust, `wd` direction, `t` temperature, `rh` humidity,
+  `rr` rain rate, `rd` daily rain, `total` total rain, `yearly` yearly rain, `p` pressure, `sr` solar radiation, `uv` UV.
 - Readings are kept as `weather/live` and one record per day (`weather/dYYYY-MM-DD`, a row every 5 minutes, times in UTC).
   The nightly copy adds `exports/weather.csv` and `exports/rain-daily.csv`.

@@ -53,8 +53,8 @@ log "starting the web server"
 nginx -c /opt/farm/nginx.conf &
 NGINX_PID=$!
 
-# ---- weather station receiver (the Ecowitt gateway posts here on the farm Wi-Fi, port 8098) ----
-log "starting the weather station receiver"
+# ---- weather station: read the Ecowitt sensors from Home Assistant once a minute ----
+log "starting the weather station reader"
 python3 /opt/farm/weather.py &
 WX_PID=$!
 
@@ -84,7 +84,7 @@ ts_up && ts_serve && SERVING=1
 EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""
 tailscale status >/dev/null 2>&1 && log "running – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"
 while true; do
-  if ! kill -0 "$WX_PID" 2>/dev/null; then log "weather receiver stopped – starting it again"; python3 /opt/farm/weather.py & WX_PID=$!; fi
+  if ! kill -0 "$WX_PID" 2>/dev/null; then log "weather reader stopped – starting it again"; python3 /opt/farm/weather.py & WX_PID=$!; fi
   for p in $COUCH_PID $NGINX_PID $TS_PID; do
     if ! kill -0 "$p" 2>/dev/null; then log "a service stopped – restarting the add-on"; exit 1; fi
   done
