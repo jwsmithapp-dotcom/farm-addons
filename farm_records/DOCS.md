@@ -36,4 +36,5 @@ Richard's spray jobs). Wind is saved in mph whatever units Home Assistant shows;
   `ws=sensor.gw1200a_wind_speed`. Keys: `ws` wind, `wg` gust, `wd` direction, `t` temperature, `rh` humidity,
   `rr` rain rate, `rd` daily rain, `total` total rain, `yearly` yearly rain, `p` pressure, `sr` solar radiation, `uv` UV.
 - Readings are kept as `weather/live` and one record per day (`weather/dYYYY-MM-DD`, a row every 5 minutes, times in UTC).
-  The nightly copy adds `exports/weather.csv` and `exports/rain-daily.csv`.
+  The nightly copy adds `exports/weather.csv` and `exports/rain-daily.csv`. Every hour the add-on also sends
+  `exports/weather-latest.json` (the latest reading and the last 3 days) to the same branch.

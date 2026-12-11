@@ -3,10 +3,19 @@ import json, sys, os, csv, base64, urllib.request, datetime
 O = json.load(open("/data/options.json"))
 AUTH = "Basic " + base64.b64encode(("admin:" + open("/data/admin_password").read().strip()).encode()).decode()
 out = sys.argv[1]; os.makedirs(out, exist_ok=True)
+MODE = sys.argv[2] if len(sys.argv) > 2 else "all"   # "weather" = only the hourly weather file
 req = urllib.request.Request("http://127.0.0.1:5984/farm/_all_docs?include_docs=true", headers={"Authorization": AUTH})
 rows = json.loads(urllib.request.urlopen(req).read())["rows"]
 recs = {r["id"]: r["doc"].get("d") for r in rows if not r["id"].startswith("_design/") and "d" in r["doc"]}
 meta = {r["id"]: {"by": r["doc"].get("by"), "at": r["doc"].get("at")} for r in rows if "d" in r["doc"]}
+# the latest weather (live reading + the last 3 days), small enough to send every hour
+wdays = sorted(k for k in recs if k.startswith("weather/d") and isinstance(recs[k], dict))[-3:]
+with open(os.path.join(out, "weather-latest.json"), "w", encoding="utf-8") as f:
+    json.dump({"exported": datetime.datetime.now().isoformat(timespec="minutes"),
+               "records": {k: recs[k] for k in (["weather/live"] if "weather/live" in recs else []) + wdays}},
+              f, indent=1, sort_keys=True, ensure_ascii=False)
+if MODE == "weather":
+    print(f"[farm] weather copy: {len(wdays)} days"); sys.exit(0)
 with open(os.path.join(out, "records.json"), "w", encoding="utf-8") as f:
     json.dump({"exported": datetime.datetime.now().isoformat(timespec="minutes"), "records": recs, "changed_by": meta}, f, indent=1, sort_keys=True, ensure_ascii=False)
 def table(coll, cols):
