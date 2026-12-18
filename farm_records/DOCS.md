@@ -38,3 +38,12 @@ Richard's spray jobs). Wind is saved in mph whatever units Home Assistant shows;
 - Readings are kept as `weather/live` and one record per day (`weather/dYYYY-MM-DD`, a row every 5 minutes, times in UTC).
   The nightly copy adds `exports/weather.csv` and `exports/rain-daily.csv`. Every hour the add-on also sends
   `exports/weather-latest.json` (the latest reading and the last 3 days) to the same branch.
+
+## Satellite crop cover (NDVI)
+Every night, just before the nightly copy, the server looks for new Sentinel-2 pictures of the farm (free
+Copernicus data from Element 84 Earth Search on AWS – no account or key needed), leaves out cloud and cloud shadow,
+and saves one record per picture date: `sat/dYYYY-MM-DD` (each block's NDVI picture in the app's colours, and each
+field's average where at least 80% of the field was clear). The Map tab's Satellite view shows them after the
+one-off MySOYL copy that ends on 13 Nov 2026. Dates that were all cloud are remembered in `/data/ndvi_state.json`
+and not fetched again. The nightly copy adds `exports/ndvi.csv` (date, field, NDVI).
+Field outlines come from the app, including any redrawn in Settings › Fields. Contains modified Copernicus Sentinel data.

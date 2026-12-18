@@ -81,7 +81,7 @@ ts_serve() { tailscale serve --bg --https=443 http://127.0.0.1:8099 >/dev/null 2
 ts_up && ts_serve && SERVING=1
 # ---- keep things up to date ----
 /opt/farm/update.sh || true
-EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""; LAST_WX=""
+EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""; LAST_WX=""; LAST_SAT=""
 tailscale status >/dev/null 2>&1 && log "running – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"
 while true; do
   if ! kill -0 "$WX_PID" 2>/dev/null; then log "weather reader stopped – starting it again"; python3 /opt/farm/weather.py & WX_PID=$!; fi
@@ -97,6 +97,8 @@ while true; do
   ts_serve || true
   NOW="$(date +%H:%M)"; TODAY="$(date +%F)"
   if [[ "$NOW" > "$EXPORT_AT" || "$NOW" == "$EXPORT_AT" ]] && [ "$LAST_EXPORT" != "$TODAY" ]; then
+    # new satellite pictures first (crop cover, NDVI), so tonight's copy has them
+    if [ "$LAST_SAT" != "$TODAY" ]; then timeout 1800 python3 /opt/farm/ndvi.py || log "satellite pictures: problem (see above), will try again tomorrow"; LAST_SAT="$TODAY"; fi
     /opt/farm/export.sh && LAST_EXPORT="$TODAY"
   fi
   # the latest weather goes up every hour (so the Claude version can copy it in)

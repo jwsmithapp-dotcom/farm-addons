@@ -42,4 +42,10 @@ with open(os.path.join(out, "weather.csv"), "w", newline="", encoding="utf-8") a
         for row in d.get("rows", []):
             w.writerow([d.get("date")] + ["" if v is None else v for v in row])
         r.writerow([d.get("date"), d.get("rain"), len(d.get("rows", []))])
+# satellite NDVI: one row per field per picture date (the pictures themselves stay in records.json)
+with open(os.path.join(out, "ndvi.csv"), "w", newline="", encoding="utf-8") as f:
+    w = csv.writer(f); w.writerow(["date", "field", "ndvi"])
+    for k in sorted(k for k in recs if k.startswith("sat/d") and isinstance(recs[k], dict)):
+        for fld, v in sorted((recs[k].get("m") or {}).items()):
+            w.writerow([recs[k].get("date"), fld, v])
 print(f"[farm] exported {len(recs)} records")
