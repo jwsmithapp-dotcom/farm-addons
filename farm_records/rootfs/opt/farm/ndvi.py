@@ -7,6 +7,7 @@ the map's own 10 m grid and saves one record per picture date:
   sat/d2026-12-13  {date, scenes, blocks: {Standon: {png, rg, clear}, ...}, m: {field: NDVI}, at}
 
 png    is the block's fields' NDVI in the app's NDVI colours (cloudy parts and land outside the fields see-through)
+v      is the same as a grey picture of the NDVI itself (0 = nothing, 1..251 = NDVI 0.00..1.00) for the app's own colouring
 rg     is where it sits on the map (metres from the map's origin, as the app's own pictures)
 clear  is the share of the block's field area the satellite could see
 m      is each field's average NDVI, only for fields at least 80% clear
@@ -165,6 +166,14 @@ def colour_png(ndvi, clear, ramp):
     return base64.b64encode(buf.getvalue()).decode()
 
 
+def raw_png(ndvi, clear):
+    """NDVI as a grey PNG so the app can colour it itself (e.g. stretched to the crop): 0 = none, 1..251 = NDVI 0.00..1.00."""
+    v = np.where(clear, np.clip(np.round(ndvi * 250), 0, 250) + 1, 0).astype(np.uint8)
+    buf = io.BytesIO()
+    Image.fromarray(v, "L").save(buf, "PNG", optimize=True)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
 def masks(fields, block, b):
     tr, w, h = grid(b)
     out = {}
@@ -215,7 +224,7 @@ def do_date(date, its, blocks, fields, ramp):
             c = clear & m
             if c.sum() >= MIN_FIELD_CLEAR * m.sum():
                 rec["m"][n] = round(float(ndvi[c].mean()), 3)
-        rec["blocks"][block] = {"png": colour_png(ndvi, clear & allf, ramp), "rg": b, "clear": round(share, 3), "scene": it["id"]}
+        rec["blocks"][block] = {"png": colour_png(ndvi, clear & allf, ramp), "v": raw_png(ndvi, clear & allf), "rg": b, "clear": round(share, 3), "scene": it["id"]}
     return rec
 
 
