@@ -58,6 +58,11 @@ log "starting the weather station reader"
 python3 /opt/farm/weather.py &
 WX_PID=$!
 
+# ---- doors, fans and cameras for the app's Live tab ----
+log "starting the doors, fans and cameras helper"
+python3 /opt/farm/live.py &
+LIVE_PID=$!
+
 # ---- Tailscale: its own address, e.g. https://farmrecords.<your-tailnet>.ts.net ----
 log "starting Tailscale"
 tailscaled --state=/data/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock --tun=userspace-networking >/var/log/tailscaled.log 2>&1 &
@@ -85,6 +90,7 @@ EXPORT_AT="$(opt .export_time)"; LAST_EXPORT=""; LAST_WX=""; LAST_SAT=""
 tailscale status >/dev/null 2>&1 && log "running – the app is at https://${HOST}.$(tailscale status --json | jq -r .MagicDNSSuffix)"
 while true; do
   if ! kill -0 "$WX_PID" 2>/dev/null; then log "weather reader stopped – starting it again"; python3 /opt/farm/weather.py & WX_PID=$!; fi
+  if ! kill -0 "$LIVE_PID" 2>/dev/null; then log "doors, fans and cameras helper stopped – starting it again"; python3 /opt/farm/live.py & LIVE_PID=$!; fi
   for p in $COUCH_PID $NGINX_PID $TS_PID; do
     if ! kill -0 "$p" 2>/dev/null; then log "a service stopped – restarting the add-on"; exit 1; fi
   done
