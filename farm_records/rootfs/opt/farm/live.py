@@ -155,20 +155,13 @@ def ha_state(eid):
         return None
 
 
-def ha_press(eid, on=True, pulse=0):
-    """Press a relay: switch/light/input_boolean on (and off again after `pulse` seconds), a button, a script, or a
-    cover's open/close/stop. Raises if Home Assistant says no."""
+def ha_press(eid, on=True):
+    """Press a relay: switch/light/input_boolean on (or off), a button, a script. The app never switches a door relay
+    off again itself: the Shelly's own auto-off does that (open ~1 s, close held for its run time), so the app can't
+    cut a close short. Raises if Home Assistant says no."""
     dom = eid.split(".", 1)[0]
     if dom in ("switch", "light", "input_boolean"):
         ha("POST", "/services/%s/turn_%s" % (dom, "on" if on else "off"), {"entity_id": eid})
-        if on and pulse and pulse > 0:
-            def off():
-                time.sleep(min(float(pulse), 10))
-                try:
-                    ha("POST", "/services/%s/turn_off" % dom, {"entity_id": eid})
-                except Exception as e:
-                    log("couldn't release", eid, repr(e))
-            threading.Thread(target=off, daemon=True).start()
     elif dom == "button":
         ha("POST", "/services/button/press", {"entity_id": eid})
     elif dom == "script":
@@ -184,7 +177,7 @@ def door_act(dev, act):
         return
     if not eid:
         raise ValueError("No %s relay set" % act)
-    ha_press(eid, True, float(dev.get("pulse", 1) or 0))
+    ha_press(eid, True)
 
 
 def door_state(dev):
