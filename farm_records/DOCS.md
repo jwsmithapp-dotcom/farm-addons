@@ -56,8 +56,8 @@ shared in Tailscale and an app sign-in, not a Home Assistant login, and they see
 - **What's linked and who may do what** is set by the owner in the app: Settings › Live (record `settings/live`,
   which only an owner can change). Each door, fan and camera is picked from Home Assistant's own list. For each person
   and device: None, See or Use. The owner can do everything. Anyone who may work a door can also see that door's camera.
-- **Doors**: Open / Close (and Stop if set) press the relay set for it. A switch relay is turned off again after the
-  pulse time (default 1 s; 0 leaves it on, e.g. if the Shelly turns itself off). A `cover.` entity works too. An
+- **Doors**: Open / Close (and Stop if set) press the relay set for it. The app only turns the relay on; the relay's
+  own auto-off setting (on the Shelly) turns it off again, so set that there. A `cover.` entity works too. An
   open/closed sensor (`binary_sensor`, on = open, or a cover) is optional; without one the app shows the last press.
 - **Cameras**: the app asks for a fresh picture every couple of seconds while the tab is open; pictures are not kept.
 - **Grain fans**: Auto / On / Off. On and Off are one-off presses and leave Auto. On Auto the helper checks once a
