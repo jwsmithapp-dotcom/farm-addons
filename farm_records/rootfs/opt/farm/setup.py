@@ -16,13 +16,22 @@ for db in ("_users", "_replicator", "farm"):
 # everyone signed in may read and write the records; owners can manage the database
 call("PUT", "/farm/_security", {"admins": {"names": [], "roles": ["owner"]},
                                 "members": {"names": [], "roles": ["owner", "editor", "worker", "viewer"]}})
-# viewers can read but not change anything
-call("PUT", "/farm/_design/rules", {"validate_doc_update":
+# viewers can read but not change anything; only the owner sets who may work doors, fans and cameras;
+# the door/fan log is written by the farm server only
+RULES = {"validate_doc_update":
     "function(n,o,u){if(u.roles.indexOf('_admin')>=0)return;"
     "if(u.roles.indexOf('viewer')>=0&&u.roles.indexOf('owner')<0&&u.roles.indexOf('editor')<0&&u.roles.indexOf('worker')<0)"
     "throw({forbidden:'View-only account'});"
-    "if(n._id.indexOf('viewlog/')===0&&n._id!=='viewlog/'+u.name&&u.roles.indexOf('owner')<0)throw({forbidden:'Not yours'});}"})
+    "if(n._id.indexOf('viewlog/')===0&&n._id!=='viewlog/'+u.name&&u.roles.indexOf('owner')<0)throw({forbidden:'Not yours'});"
+    "if(n._id==='settings/live'&&u.roles.indexOf('owner')<0)throw({forbidden:'Owner only'});"
+    "if(n._id.indexOf('devlog/')===0)throw({forbidden:'Farm server only'});}"}
 st, cur = call("GET", "/farm/_design/rules")
+if st != 200 or cur.get("validate_doc_update") != RULES["validate_doc_update"]:
+    body = dict(RULES)
+    if st == 200:
+        body["_rev"] = cur["_rev"]   # without it the update is refused and the old rules stay
+    st, res = call("PUT", "/farm/_design/rules", body)
+    print("[farm] record rules", "updated" if st in (200, 201) else res)
 # users from the add-on settings (passwords are stored hashed by the database)
 for u in O.get("users", []):
     uid = "org.couchdb.user:" + u["name"]
