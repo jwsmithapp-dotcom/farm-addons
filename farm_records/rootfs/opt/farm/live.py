@@ -391,7 +391,8 @@ def state_for(me):
             rule = ((settings().get("rules") or {}).get(dev["id"])) or {}
             w = weather() or {}
             x.update(on=fan_on(dev), mode=f.get("mode", "hand"), why=f.get("why", ""), store=dev.get("store") or "",
-                     t=num(w.get("t")), rh=num(w.get("rh")), grain=grain_temp(dev, rule), grainSensor=bool(dev.get("grain")))
+                     t=num(w.get("t")), rh=num(w.get("rh")), grain=grain_temp(dev, rule), grainSensor=bool(dev.get("grain")),
+                     linked=bool(dev.get("sw")), diff=num(rule.get("diff")), maxRh=num(rule.get("maxRh")))
             x["h24"], x["hSeason"] = fan_hours(dev["id"], x["on"])
         out.append(x)
     return out
