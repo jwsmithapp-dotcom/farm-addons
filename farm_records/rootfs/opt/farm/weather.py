@@ -6,6 +6,8 @@ sensors from Home Assistant about once a minute and keeps them in the farm recor
 
   weather/live          the latest reading (the app's live panel)
   weather/d2026-12-11   one record per day (UTC), a row every 5 minutes: kept for good, rainfall included
+  weather/forecast      the forecast Home Assistant already has (Met Office if that integration is set up,
+                        otherwise Met.no), read every 30 minutes: hourly for ~3 days and daily for ~7
 
 Units saved: °C, %, mph (wind, as the spray code of practice uses), degrees (where the wind comes FROM),
 mm and mm/h (rain), hPa, W/m² (light), UV index – whatever units Home Assistant shows them in.
@@ -334,11 +336,113 @@ def flusher():
                     STORE.flush()
 
 
+# ---- the forecast: whatever Home Assistant's own weather integrations already give it
+FC_EVERY = int(os.environ.get("FORECAST_EVERY", "1800"))
+# optional: pin the forecast to one Home Assistant weather entity, e.g. "weather.met_office_home"
+FC_ENTITY = (O.get("weather_forecast") or "").strip()
+FC_PREF = [("metoffice", "Met Office"), ("met", "Met.no"), ("openweathermap", "OpenWeatherMap"), ("pirateweather", "Pirate Weather")]
+
+
+def integ_entities(name):
+    try:
+        out = ha("POST", "/template", {"template": "{{ integration_entities('%s') | select('match', 'weather.') | list | tojson }}" % name})
+        ids = json.loads(out) if isinstance(out, str) else out
+        return ids if isinstance(ids, list) else []
+    except Exception:
+        return []
+
+
+def forecast_entity(states):
+    """Met Office first (it's the UK's own model), then Met.no, then any other weather entity."""
+    have = [s["entity_id"] for s in states if s["entity_id"].startswith("weather.")]
+    found = []
+    for name, label in FC_PREF:
+        for e in integ_entities(name):
+            if e in have:
+                found.append((e, label))
+    for e in have:
+        if e not in [f[0] for f in found]:
+            found.append((e, "Home Assistant"))
+    if FC_ENTITY:
+        pin = [f for f in found if f[0] == FC_ENTITY] or [(FC_ENTITY, "Home Assistant")]
+        return pin[0], found
+    return (found[0] if found else None), found
+
+
+def ms_of(s):
+    try:
+        return int(datetime.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp() * 1000)
+    except Exception:
+        return None
+
+
+def fc_rows(fc, a):
+    """Home Assistant forecast entries -> [ms, condition, °C, °C low, rain mm, rain %, wind mph, gust mph, from °, %RH, UV]."""
+    wu = (a.get("wind_speed_unit") or "km/h").lower().replace(" ", "")
+    wf = {"mph": 1, "km/h": 0.621371, "kmh": 0.621371, "m/s": 2.236936, "kn": 1.150779, "kt": 1.150779, "ft/s": 0.681818}.get(wu, 0.621371)
+    tf = (lambda v: (v - 32) * 5 / 9) if "F" in (a.get("temperature_unit") or "") else (lambda v: v)
+    pf = 25.4 if (a.get("precipitation_unit") or "mm").lower().startswith("in") else 1
+    n = lambda x: x if isinstance(x, (int, float)) and math.isfinite(x) else None
+    out = []
+    for e in fc or []:
+        ms = ms_of(e.get("datetime"))
+        if ms is None:
+            continue
+        t, tl, pr = n(e.get("temperature")), n(e.get("templow")), n(e.get("precipitation"))
+        ws, wg = n(e.get("wind_speed")), n(e.get("wind_gust_speed"))
+        out.append([ms, e.get("condition"), r1(None if t is None else tf(t)), r1(None if tl is None else tf(tl)),
+                    r1(None if pr is None else pr * pf), n(e.get("precipitation_probability")),
+                    r1(None if ws is None else ws * wf), r1(None if wg is None else wg * wf),
+                    n(e.get("wind_bearing")), n(e.get("humidity")), n(e.get("uv_index"))])
+    return out
+
+
+def get_fc(ent, kind):
+    try:
+        out = ha("POST", "/services/weather/get_forecasts?return_response", {"entity_id": ent, "type": kind})
+        return ((out.get("service_response") or {}).get(ent) or {}).get("forecast") or []
+    except Exception:
+        return []
+
+
+def forecaster():
+    """Copy Home Assistant's forecast into the records every 30 minutes (Home Assistant itself keeps to the
+    Met Office's free daily allowance; this only asks Home Assistant, never the Met Office)."""
+    warned = 0
+    while True:
+        try:
+            states = ha("GET", "/states")
+            pick_, found = forecast_entity(states)
+            if not pick_:
+                if time.time() - warned > 21600:
+                    log("no weather forecast in Home Assistant yet (add the Met Office or Met.no integration)")
+                    warned = time.time()
+            else:
+                ent, src = pick_
+                st = next((s for s in states if s["entity_id"] == ent), {})
+                a = st.get("attributes") or {}
+                hourly, daily = fc_rows(get_fc(ent, "hourly"), a), fc_rows(get_fc(ent, "daily"), a)
+                if not hourly and not daily:
+                    raise RuntimeError("the forecast from " + ent + " came back empty")
+                put_record("weather/forecast", {
+                    "at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "src": src, "entity": ent, "name": a.get("friendly_name") or ent,
+                    "cols": ["ms", "cond", "t", "tlow", "rain", "pop", "ws", "wg", "wd", "rh", "uv"],
+                    "hourly": hourly[:72], "daily": daily[:8],
+                    "others": [{"entity": e, "src": l} for e, l in found if e != ent]})
+        except Exception as e:
+            if time.time() - warned > 3600:
+                log("couldn't copy the forecast:", repr(e))
+                warned = time.time()
+        time.sleep(FC_EVERY)
+
+
 if __name__ == "__main__":
     if not HA_TOKEN:
         log("no Home Assistant access (homeassistant_api) – weather not read")
         while True:
             time.sleep(86400)
     threading.Thread(target=flusher, daemon=True).start()
+    threading.Thread(target=forecaster, daemon=True).start()
     log("reading the weather station from Home Assistant every", EVERY, "seconds")
     poll()
