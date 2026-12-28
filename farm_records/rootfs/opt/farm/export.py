@@ -12,7 +12,7 @@ meta = {r["id"]: {"by": r["doc"].get("by"), "at": r["doc"].get("at")} for r in r
 wdays = sorted(k for k in recs if k.startswith("weather/d") and isinstance(recs[k], dict))[-3:]
 with open(os.path.join(out, "weather-latest.json"), "w", encoding="utf-8") as f:
     json.dump({"exported": datetime.datetime.now().isoformat(timespec="minutes"),
-               "records": {k: recs[k] for k in (["weather/live"] if "weather/live" in recs else []) + wdays}},
+               "records": {k: recs[k] for k in [k for k in ("weather/live", "weather/forecast") if k in recs] + wdays}},
               f, indent=1, sort_keys=True, ensure_ascii=False)
 if MODE == "weather":
     print(f"[farm] weather copy: {len(wdays)} days"); sys.exit(0)

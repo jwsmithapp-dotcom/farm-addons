@@ -35,6 +35,13 @@ Richard's spray jobs). Wind is saved in mph whatever units Home Assistant shows;
 - **weather_sensors** – optional, only if it picks the wrong sensor. One line per reading, `key=sensor.entity_id`, e.g.
   `ws=sensor.gw1200a_wind_speed`. Keys: `ws` wind, `wg` gust, `wd` direction, `t` temperature, `rh` humidity,
   `rr` rain rate, `rd` daily rain, `total` total rain, `yearly` yearly rain, `p` pressure, `sr` solar radiation, `uv` UV.
+- **Forecast** – nothing to set up in the add-on: every 30 minutes it copies the forecast that Home Assistant already has
+  (hourly for about 3 days, daily for 7) into `weather/forecast`, and the app shows it on the Weather tab. It uses the
+  **Met Office** integration if Home Assistant has it (Settings › Devices & services › Met Office, with a Weather DataHub
+  "Site Specific Global Spot" key – the free plan is plenty), otherwise Met.no. The add-on only asks Home Assistant,
+  never the Met Office itself, so it adds nothing to the key's daily allowance.
+- **weather_forecast** – optional: the Home Assistant weather entity to use (e.g. `weather.met_office_home`) if it
+  picks the wrong one. Leave blank to choose automatically (Met Office first).
 - Readings are kept as `weather/live` and one record per day (`weather/dYYYY-MM-DD`, a row every 5 minutes, times in UTC).
   The nightly copy adds `exports/weather.csv` and `exports/rain-daily.csv`. Every hour the add-on also sends
   `exports/weather-latest.json` (the latest reading and the last 3 days) to the same branch.

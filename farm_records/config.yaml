@@ -1,5 +1,5 @@
 name: Farm Records
-version: "1.8.1"
+version: "1.9.0"
 slug: farm_records
 description: J W Smith & Sons field records – works offline on phones and tablets, syncs here when there's signal
 url: https://github.com/jwsmithapp-dotcom/farm-addons
@@ -20,6 +20,7 @@ options:
   export_time: "02:00"
   esri_api_key: ""
   weather_sensors: []
+  weather_forecast: ""
   users: []
 schema:
   tailscale_hostname: str
@@ -32,6 +33,7 @@ schema:
   esri_api_key: password?
   weather_sensors:
     - str
+  weather_forecast: str?
   users:
     - name: match(^[a-z][a-z0-9_-]*$)
       password: password
