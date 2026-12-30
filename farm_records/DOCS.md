@@ -52,7 +52,12 @@ Copernicus data from Element 84 Earth Search on AWS – no account or key needed
 and saves one record per picture date: `sat/dYYYY-MM-DD` (each block's NDVI picture in the app's colours, and each
 field's average where at least 80% of the field was clear). The Map tab's Satellite view shows them after the
 one-off MySOYL copy that ends on 13 Nov 2026. Dates that were all cloud are remembered in `/data/ndvi_state.json`
-and not fetched again. The nightly copy adds `exports/ndvi.csv` (date, field, NDVI).
+and not fetched again. The nightly copy adds `exports/ndvi.csv` (date, field, NDVI, source).
+Pixels the satellite data calls "unclassified" count as cloud, because they are mostly thin cloud. When two satellites
+pass on the same day, the second fills the first one's gaps. If the rules change, every date since 14 Nov 2026 is
+looked at again, and a picture that no longer passes is taken away.
+Landsat 8 and 9 pictures (free, Microsoft Planetary Computer, no account) are kept apart as `landsat/dYYYY-MM-DD`. Their
+squares are 30 m: use them for field averages only, never for variable rate maps.
 Field outlines come from the app, including any redrawn in Settings › Fields. Contains modified Copernicus Sentinel data.
 
 ## Doors, fans and cameras (the app's Live tab)
