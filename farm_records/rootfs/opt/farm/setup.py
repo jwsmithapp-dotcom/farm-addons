@@ -1,5 +1,5 @@
 """First-start and every-start setup: system databases, the farm database, who may use it, and the users from the add-on settings."""
-import json, base64, urllib.request, urllib.error
+import json, base64, hashlib, hmac, urllib.request, urllib.error
 O = json.load(open("/data/options.json"))
 AUTH = "Basic " + base64.b64encode(("admin:" + open("/data/admin_password").read().strip()).encode()).decode()
 def call(method, path, body=None, ok=(200, 201, 202)):
@@ -32,13 +32,30 @@ if st != 200 or cur.get("validate_doc_update") != RULES["validate_doc_update"]:
         body["_rev"] = cur["_rev"]   # without it the update is refused and the old rules stay
     st, res = call("PUT", "/farm/_design/rules", body)
     print("[farm] record rules", "updated" if st in (200, 201) else res)
-# users from the add-on settings (passwords are stored hashed by the database)
+def same_password(doc, password):
+    """Is this the password the database already holds (as a hash) for the user?"""
+    try:
+        if doc.get("password_scheme") != "pbkdf2": return False
+        key = bytes.fromhex(doc["derived_key"])
+        prf = {"sha": "sha1"}.get(doc.get("pbkdf2_prf", "sha"), doc.get("pbkdf2_prf"))
+        return hmac.compare_digest(key, hashlib.pbkdf2_hmac(prf, password.encode(), doc["salt"].encode(),
+                                                            int(doc["iterations"]), len(key)))
+    except (KeyError, ValueError, TypeError):
+        return False
+# users from the add-on settings (passwords are stored hashed by the database).
+# Sending a password, even the same one, signs that person out on every device, so it is only sent when it has changed.
 for u in O.get("users", []):
     uid = "org.couchdb.user:" + u["name"]
     st, old = call("GET", "/_users/" + uid)
-    doc = {"_id": uid, "name": u["name"], "type": "user", "roles": [u["role"]], "fullname": u.get("fullname") or u["name"].title(),
-           "password": u["password"]}
-    if st == 200:
-        doc["_rev"] = old["_rev"]
+    want = {"_id": uid, "name": u["name"], "type": "user", "roles": [u["role"]], "fullname": u.get("fullname") or u["name"].title()}
+    if st == 200 and same_password(old, u["password"]):
+        if all(old.get(k) == v for k, v in want.items()):
+            print("[farm] user", u["name"], "unchanged")
+            continue
+        doc = dict(old, **want)   # keeps the stored password, so nobody is signed out
+    else:
+        doc = dict(want, password=u["password"])
+        if st == 200:
+            doc["_rev"] = old["_rev"]
     st, res = call("PUT", "/_users/" + uid, doc)
     print("[farm] user", u["name"], "ok" if st in (200, 201) else res)

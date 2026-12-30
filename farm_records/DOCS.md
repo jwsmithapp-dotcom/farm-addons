@@ -7,6 +7,7 @@ Phones and tablets keep their own copy, so the app opens and works with no signa
 - **admin_password** – optional. Leave it blank and the add-on makes up its own and keeps it.
 - **users** – one entry per person: `name` (lower case, no spaces), `password`, `fullname`, `role`:
   `owner` (Michael), `editor` (can approve and change things), `worker` (Richard's job screen), `viewer` (look only).
+  Changing someone's password signs them out on every device; restarting or updating the add-on doesn't.
 - **tailscale_authkey** – a one-off key from the Tailscale admin page (Settings → Keys → Generate auth key).
   Only needed the first time.
 - **github_repo / github_token** – where approved changes come from and the nightly copy goes.
