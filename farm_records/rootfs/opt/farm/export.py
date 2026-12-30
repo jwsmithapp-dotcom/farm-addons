@@ -44,8 +44,8 @@ with open(os.path.join(out, "weather.csv"), "w", newline="", encoding="utf-8") a
         r.writerow([d.get("date"), d.get("rain"), len(d.get("rows", []))])
 # satellite NDVI: one row per field per picture date (the pictures themselves stay in records.json)
 with open(os.path.join(out, "ndvi.csv"), "w", newline="", encoding="utf-8") as f:
-    w = csv.writer(f); w.writerow(["date", "field", "ndvi"])
-    for k in sorted(k for k in recs if k.startswith("sat/d") and isinstance(recs[k], dict)):
+    w = csv.writer(f); w.writerow(["date", "field", "ndvi", "source"])
+    for k in sorted((k for k in recs if k.startswith(("sat/d", "landsat/d")) and isinstance(recs[k], dict)), key=lambda k: (k.split("/")[1], k)):
         for fld, v in sorted((recs[k].get("m") or {}).items()):
-            w.writerow([recs[k].get("date"), fld, v])
+            w.writerow([recs[k].get("date"), fld, v, "Landsat 30 m" if k.startswith("landsat") else "Sentinel-2 10 m"])
 print(f"[farm] exported {len(recs)} records")

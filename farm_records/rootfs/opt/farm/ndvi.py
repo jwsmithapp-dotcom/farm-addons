@@ -12,6 +12,11 @@ rg     is where it sits on the map (metres from the map's origin, as the app's o
 clear  is the share of the block's field area the satellite could see
 m      is each field's average NDVI, only for fields at least 80% clear
 
+It also looks for Landsat 8 and 9 pictures (free, Microsoft Planetary Computer, no account). Their squares are 30 m, too
+coarse for patches or rate maps, so they are kept apart, in landsat/dYYYY-MM-DD, and never mixed into sat/. Same shape, plus:
+
+adj    the field averages in m were lined up with Sentinel-2: m = adj[0] x Landsat + adj[1] (mraw is before that)
+
 Dates where no field could be seen are remembered in /data/ndvi_state.json and not fetched again.
 Field outlines come from the app itself (MAPG in index.html) plus any outline changed in Settings › Fields.
 Contains modified Copernicus Sentinel data.
@@ -33,9 +38,16 @@ PX = 10                              # metres per pixel, as the old MySOYL pictu
 FIRST = "2026-11-14"                 # the built-in MySOYL copy ends on 13 Nov 2026
 LOOKBACK = 21                        # days checked each night (pictures can arrive a few days late)
 MIN_FIELD_CLEAR = 0.8                # a field's average is kept only if this much of it is clear
-BAD_SCL = [0, 1, 3, 8, 9, 10, 11]    # no data, saturated, cloud shadow, cloud (medium, high), cirrus, snow
+BAD_SCL = [0, 1, 3, 7, 8, 9, 10, 11]  # no data, saturated, cloud shadow, unclassified, cloud (medium, high), cirrus, snow
+UNSURE = 7                           # "unclassified": mostly thin cloud (28 Dec 2026 read about half its true NDVI)
+MAX_UNSURE = 0.5                     # more of the block unsure than this share of what isn't plainly cloud: leave the block out
+MIN_PATCH = 0.2                      # a field with less than this clear isn't drawn either (stray pixels between clouds)
+RULES = 2                            # raise when the rules above change: every date since FIRST is then looked at again
 STAC = "https://earth-search.aws.element84.com/v1/search"
 APP = os.environ.get("APP_DIR", "/data/www")
+PC = "https://planetarycomputer.microsoft.com/api"
+# Landsat NDVI lined up with Sentinel-2: 1,035 same-day pairs on these fields, 2025-26; left about 0.03 out per field
+LS_ADJ = [1.124, -0.095]
 COUCH = os.environ.get("COUCH", "http://127.0.0.1:5984/farm")
 STATE = os.environ.get("NDVI_STATE", "/data/ndvi_state.json")
 GDAL_ENV = dict(AWS_NO_SIGN_REQUEST="YES", GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
@@ -74,6 +86,18 @@ def put_record(key, value):
     st, res = couch("PUT", path, doc)
     if st not in (200, 201):
         raise RuntimeError(f"couldn't save {key}: {st} {res}")
+
+
+def drop_record(key):
+    """Take a record away; True if there was one."""
+    path = "/" + urllib.parse.quote(key, safe="")
+    st, cur = couch("GET", path)
+    if st != 200:
+        return False
+    st, res = couch("DELETE", path + "?rev=" + cur["_rev"])
+    if st not in (200, 202):
+        raise RuntimeError(f"couldn't remove {key}: {st} {res}")
+    return True
 
 
 def app_json(fname, marker):
@@ -189,6 +213,22 @@ def masks(fields, block, b):
     return out
 
 
+def add_block(rec, block, b, fm, ndvi, clear, ramp, scene):
+    """Put one block's picture and field averages in the record, if there's enough to see."""
+    allf = np.any(np.stack(list(fm.values())), 0)
+    show = np.zeros_like(clear)
+    for n, m in fm.items():
+        c = clear & m
+        if c.sum() >= MIN_PATCH * m.sum():
+            show |= c
+        if c.sum() >= MIN_FIELD_CLEAR * m.sum():
+            rec["m"][n] = round(float(ndvi[c].mean()), 3)
+    share = float(show[allf].mean())
+    if share >= 0.02:
+        rec["blocks"][block] = {"png": colour_png(ndvi, show, ramp), "v": raw_png(ndvi, show), "rg": b,
+                                "clear": round(share, 3), "scene": scene}
+
+
 def do_date(date, its, blocks, fields, ramp):
     rec = {"date": date, "src": "Sentinel-2, farm server", "scenes": sorted({i["id"] for i in its}), "blocks": {}, "m": {}}
     for block, b in blocks.items():
@@ -196,36 +236,103 @@ def do_date(date, its, blocks, fields, ramp):
         if not fm:
             continue
         allf = np.any(np.stack(list(fm.values())), 0)
-        best = None
-        for it in its:                       # a block can sit on either of two satellite tiles: use the one that covers it
-            try:
-                scl = read(it["assets"]["scl"]["href"], b, Resampling.nearest)
-            except Exception as e:
-                log(f"{it['id']}: {e}"); continue
-            cover = (scl[allf] > 0).mean()
-            if best is None or cover > best[0]:
-                best = (cover, it, scl)
-            if cover > 0.99:
-                break
-        if not best or best[0] < 0.5:
-            continue
-        _, it, scl = best
-        clear = ~np.isin(scl, BAD_SCL)
-        if not clear[allf].any():
-            continue
-        red, okr = band(it, "red", b)
-        nir, okn = band(it, "nir", b)
-        clear &= okr & okn
-        ndvi = (nir - red) / np.maximum(nir + red, 1e-4)
-        share = float(clear[allf].mean())
-        if share < 0.02:
-            continue
-        for n, m in fm.items():
-            c = clear & m
-            if c.sum() >= MIN_FIELD_CLEAR * m.sum():
-                rec["m"][n] = round(float(ndvi[c].mean()), 3)
-        rec["blocks"][block] = {"png": colour_png(ndvi, clear & allf, ramp), "v": raw_png(ndvi, clear & allf), "rg": b, "clear": round(share, 3), "scene": it["id"]}
+        looks = {}                           # a block can sit on two satellite tiles: per satellite, the one that covers it
+        for it in its:
+            scl = read(it["assets"]["scl"]["href"], b, Resampling.nearest)
+            cover = float((scl[allf] > 0).mean())
+            sat = it["id"][:3]
+            if cover >= 0.5 and (sat not in looks or cover > looks[sat][0]):
+                looks[sat] = (cover, it, scl)
+        use = []                             # two satellites can pass minutes apart: clearest first, the other fills its gaps
+        for _, it, scl in looks.values():
+            clear = ~np.isin(scl, BAD_SCL)
+            unsure = int(((scl == UNSURE) & allf).sum())
+            good = int(clear[allf].sum())
+            if good and unsure <= MAX_UNSURE * (unsure + good):
+                use.append((good, it, clear))
+        use.sort(key=lambda u: -u[0])
+        ndvi = clear = None
+        scenes = []
+        for _, it, c in use:
+            if clear is not None and not (c & ~clear & allf).any():
+                continue
+            red, okr = band(it, "red", b)
+            nir, okn = band(it, "nir", b)
+            c = c & okr & okn
+            v = (nir - red) / np.maximum(nir + red, 1e-4)
+            if clear is None:
+                ndvi, clear = v, c
+            else:
+                ndvi, clear = np.where(clear, ndvi, v), clear | c
+            scenes.append(it["id"])
+        if scenes:
+            add_block(rec, block, b, fm, ndvi, clear, ramp, " + ".join(scenes))
     return rec
+
+
+def find_landsat(bbox, since, until):
+    body = {"collections": ["landsat-c2-l2"], "bbox": bbox, "limit": 250, "datetime": f"{since}T00:00:00Z/{until}T23:59:59Z",
+            "query": {"platform": {"in": ["landsat-8", "landsat-9"]}}}   # Landsat 7 has stripes missing
+    r = urllib.request.Request(PC + "/stac/v1/search", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    return json.loads(urllib.request.urlopen(r, timeout=90).read())["features"]
+
+
+def do_landsat(date, its, blocks, fields, ramp, token):
+    """Landsat has 30 m squares: they're copied as they are onto the map's 10 m grid, so the picture shows how coarse it is."""
+    rec = {"date": date, "src": "Landsat, farm server", "px": 30, "adj": LS_ADJ, "scenes": sorted({i["id"] for i in its}), "blocks": {}, "m": {}}
+    for block, b in blocks.items():
+        fm = masks(fields, block, b)
+        if not fm:
+            continue
+        allf = np.any(np.stack(list(fm.values())), 0)
+        best = None
+        for it in its:
+            qa = read(it["assets"]["qa_pixel"]["href"] + "?" + token, b, Resampling.nearest)
+            clear = (qa > 1) & ((qa & 0b111111) == 0)      # not fill, cloud, cloud edge, cirrus, shadow or snow
+            if best is None or clear[allf].sum() > best[0]:
+                best = (clear[allf].sum(), it, clear)
+        if not best or not best[0]:
+            continue
+        _, it, clear = best
+        band30 = lambda k: read(it["assets"][k]["href"] + "?" + token, b, Resampling.nearest).astype(np.float32)
+        red, nir = band30("red"), band30("nir08")
+        clear = clear & (red > 0) & (nir > 0)
+        red, nir = red * 2.75e-5 - 0.2, nir * 2.75e-5 - 0.2
+        ndvi = (nir - red) / np.maximum(nir + red, 1e-4) * LS_ADJ[0] + LS_ADJ[1]
+        add_block(rec, block, b, fm, ndvi, clear, ramp, it["id"])
+    rec["mraw"] = {n: round((v - LS_ADJ[1]) / LS_ADJ[0], 3) for n, v in rec["m"].items()}
+    return rec
+
+
+def run(coll, items, work, state, outdir, force):
+    """Work through one source's pictures, date by date. Returns the number of dates saved."""
+    by_date, done = {}, 0
+    for it in items:
+        by_date.setdefault(it["properties"]["datetime"][:10], []).append(it)
+    log(f"{coll}: {len(items)} pictures on {len(by_date)} dates")
+    for date in sorted(by_date):
+        key = f"r{RULES}:" + ",".join(sorted(i["id"] for i in by_date[date]))
+        if state.get(date) == key and not force:
+            continue                         # already looked at these exact pictures
+        try:
+            rec = work(date, by_date[date])
+        except Exception as e:               # not read properly: leave what's saved alone and try again tomorrow
+            log(f"{coll} {date}: {str(e).split('?')[0]}"); continue
+        seen, name = len(rec["m"]), f"{coll}/d{date}"
+        if rec["blocks"] and seen:
+            if outdir:
+                os.makedirs(outdir, exist_ok=True)
+                json.dump(rec, open(os.path.join(outdir, name.replace("/", "-") + ".json"), "w"))
+            else:
+                put_record(name, rec)
+            done += 1
+            log(f"{coll} {date}: {seen} fields clear, saved")
+        elif not outdir and drop_record(name):
+            log(f"{coll} {date}: thin cloud, picture saved earlier taken away")
+        else:
+            log(f"{coll} {date}: cloud over the farm, nothing to save")
+        state[date] = key
+    return done
 
 
 def main():
@@ -238,40 +345,37 @@ def main():
         state = json.load(open(STATE))
     except Exception:
         state = {}
+    if state.get("rules") != RULES:          # first run, or the rules changed: look at every date again
+        state = {"rules": RULES, "sat": {}, "landsat": {}}
     today = datetime.date.today()
-    if not since:
-        since = max(FIRST, (today - datetime.timedelta(days=LOOKBACK)).isoformat()) if state else FIRST
-    if test_items:
-        items = [json.loads(urllib.request.urlopen(u, timeout=60).read()) for u in test_items]
-    else:
-        items = find_items(wgs84_bbox(blocks), since, today.isoformat())
-    by_date = {}
-    for it in items:
-        by_date.setdefault(it["properties"]["datetime"][:10], []).append(it)
-    log(f"{len(items)} pictures on {len(by_date)} dates since {since}")
-    done = 0
-    with rasterio.Env(**GDAL_ENV):
-        for date in sorted(by_date):
-            key = date + ":" + ",".join(sorted(i["id"] for i in by_date[date]))
-            if state.get(date) == key and not test_items:
-                continue                     # already looked at these exact pictures
-            rec = do_date(date, by_date[date], blocks, fields, ramp)
-            seen = len(rec["m"])
-            if rec["blocks"] and seen:
-                if outdir:
-                    os.makedirs(outdir, exist_ok=True)
-                    json.dump(rec, open(os.path.join(outdir, f"sat-d{date}.json"), "w"))
-                else:
-                    put_record("sat/d" + date, rec)
-                done += 1
-                log(f"{date}: {seen} fields clear, saved")
-            else:
-                log(f"{date}: cloud over the farm, nothing to save")
-            state[date] = key
+    recent = max(FIRST, (today - datetime.timedelta(days=LOOKBACK)).isoformat())
+    bbox, until, done, bad = wgs84_bbox(blocks), today.isoformat(), 0, 0
+
+    def sentinel(st):
+        start = since or (recent if st else FIRST)
+        items = [json.loads(urllib.request.urlopen(u, timeout=60).read()) for u in test_items] if test_items else find_items(bbox, start, until)
+        with rasterio.Env(**GDAL_ENV):
+            return run("sat", items, lambda d, its: do_date(d, its, blocks, fields, ramp), st, outdir, bool(test_items))
+
+    def landsat(st):
+        if test_items:
+            return 0
+        items = find_landsat(bbox, since or (recent if st else FIRST), until)
+        token = json.loads(urllib.request.urlopen(PC + "/sas/v1/token/landsat-c2-l2", timeout=60).read())["token"]
+        with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".TIF"):
+            return run("landsat", items, lambda d, its: do_landsat(d, its, blocks, fields, ramp, token), st, outdir, False)
+
+    for coll, job in (("sat", sentinel), ("landsat", landsat)):   # one source being down doesn't stop the other
+        try:
+            done += job(state[coll])
+        except Exception as e:
+            bad = 1
+            log(f"{coll}: couldn't fetch, will try again tomorrow: {str(e).split('?')[0]}")
     if not outdir:
         json.dump(state, open(STATE, "w"))
     log(f"finished, {done} new date(s)")
+    return bad
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
