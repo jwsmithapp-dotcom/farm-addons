@@ -10,6 +10,7 @@ RUN apt-get update \
  && pip3 install --no-cache-dir --break-system-packages rasterio numpy pillow \
  && rm -rf /var/lib/apt/lists/*
 COPY rootfs/ /
-RUN chmod +x /opt/farm/*.sh
+ARG BUILD_VERSION=""
+RUN chmod +x /opt/farm/*.sh && printf '%s' "$BUILD_VERSION" > /opt/farm/version
 ENTRYPOINT []
 CMD ["/opt/farm/run.sh"]
