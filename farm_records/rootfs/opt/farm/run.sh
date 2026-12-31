@@ -68,6 +68,11 @@ log "starting the pesticides register look-up"
 python3 /opt/farm/register.py &
 REG_PID=$!
 
+# ---- rec mailbox: rec files that arrive by email ----
+log "starting the rec mailbox reader"
+python3 /opt/farm/recmail.py &
+MAIL_PID=$!
+
 # ---- Tailscale: its own address, e.g. https://farmrecords.<your-tailnet>.ts.net ----
 log "starting Tailscale"
 tailscaled --state=/data/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock --tun=userspace-networking >/var/log/tailscaled.log 2>&1 &
@@ -97,6 +102,7 @@ while true; do
   if ! kill -0 "$WX_PID" 2>/dev/null; then log "weather reader stopped – starting it again"; python3 /opt/farm/weather.py & WX_PID=$!; fi
   if ! kill -0 "$LIVE_PID" 2>/dev/null; then log "doors, fans and cameras helper stopped – starting it again"; python3 /opt/farm/live.py & LIVE_PID=$!; fi
   if ! kill -0 "$REG_PID" 2>/dev/null; then log "pesticides register look-up stopped – starting it again"; python3 /opt/farm/register.py & REG_PID=$!; fi
+  if ! kill -0 "$MAIL_PID" 2>/dev/null; then log "rec mailbox reader stopped – starting it again"; python3 /opt/farm/recmail.py & MAIL_PID=$!; fi
   for p in $COUCH_PID $NGINX_PID $TS_PID; do
     if ! kill -0 "$p" 2>/dev/null; then log "a service stopped – restarting the add-on"; exit 1; fi
   done
