@@ -61,6 +61,19 @@ Landsat 8 and 9 pictures (free, Microsoft Planetary Computer, no account) are ke
 squares are 30 m: use them for field averages only, never for variable rate maps.
 Field outlines come from the app, including any redrawn in Settings › Fields. Contains modified Copernicus Sentinel data.
 
+## Rec mailbox
+Gatekeeper rec files that arrive by email go into the app by themselves: `recmail.py` looks in one mailbox every 5
+minutes and saves each new .xml in the records as `recin/<id>`. The app's Jobs page shows it, checks it, and waits for
+someone to send the job out. Leave **rec_mailbox** blank to switch this off.
+
+- Use a mailbox kept only for recs, never your own. The add-on opens it read-only and sends nothing.
+- **rec_mailbox** – its address. **rec_mailbox_password** – for Gmail, an *app password* (needs 2-Step Verification;
+  Google Account › Security › App passwords), not the normal one.
+- **rec_mailbox_server** – `imap.gmail.com` unless it's another provider. Outlook.com and Hotmail need a kind of sign-in
+  this doesn't do.
+- **rec_senders** – optional. Only emails from these addresses are read. A forwarded email comes from whoever forwarded it.
+- An email with a PDF but no .xml is shown in the app as "came without its file".
+
 ## Pesticides register
 When a rec file is loaded in the app, or a job from one is waiting for approval, `register.py` looks each product up by
 MAPP number on the HSE Pesticides Register (secure.pesticides.gov.uk/pestreg) and keeps the answer in the records as
