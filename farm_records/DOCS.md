@@ -61,6 +61,13 @@ Landsat 8 and 9 pictures (free, Microsoft Planetary Computer, no account) are ke
 squares are 30 m: use them for field averages only, never for variable rate maps.
 Field outlines come from the app, including any redrawn in Settings › Fields. Contains modified Copernicus Sentinel data.
 
+## Pesticides register
+When a rec file is loaded in the app, or a job from one is waiting for approval, `register.py` looks each product up by
+MAPP number on the HSE Pesticides Register (secure.pesticides.gov.uk/pestreg) and keeps the answer in the records as
+`pestreg/<MAPP>`: actives and strength, crops, LERAP, approval end date. Read again weekly, one product every 2 seconds.
+`pestreg/status` shows whether the register can be reached; until it has been, the app shows no register checks.
+To try it by hand: `python3 /opt/farm/register.py --lookup 18298`.
+
 ## Doors, fans and cameras (the app's Live tab)
 The app never talks to Home Assistant itself. A small helper in the add-on (`live.py`, behind `/live/` on the app's
 address) does it for the app, using the add-on's own Home Assistant access. So people only need the app's machine
