@@ -25,7 +25,8 @@ def parse_list(h,mapp):
     for tr in re.findall(r"<tr[^>]*>(.*?)</tr>",h,re.S|re.I):
         a=re.search(r'href="(getfullproduct\.asp\?[^"]+)"',tr,re.I);td=[txt(x) for x in re.findall(r"<td[^>]*>(.*?)</td>",tr,re.S|re.I)]
         if a and len(td)>=3 and re.search(r"(^|\D)"+mapp+r"$",td[0]):rows.append((html.unescape(a[1]),td[1]))
-    if not rows and "No Authorised Products were found" not in h:raise Odd("results page not understood")
+    # the page has <strong>No</strong> Authorised Products..., so look at its words, not its code
+    if not rows and "no authorised products were found" not in txt(h).lower():raise Odd("results page not understood")
     return rows
 def parse_product(h,mapp):
     T={}
@@ -98,14 +99,15 @@ def due(d, now):
     return now - (d.get("tried") or 0) >= min(864e5, 3e5 * 2 ** min(d.get("fails") or 0, 9)) if d.get("fails") else True
 
 
-def one_round(fetch=get, most=20):
+def one_round(fetch=get, most=20, again=False):
+    """again: try the ones that failed last time now, without waiting (when the service starts, e.g. after an update)"""
     st, res = couch("GET", "/_all_docs?include_docs=true&startkey=%22pestreg/%22&endkey=%22pestreg0%22")
     if st != 200:
         log("couldn't read the records", st)
         return 0
     docs = [r["doc"] for r in res["rows"] if isinstance(r.get("doc", {}).get("d"), dict)]
     status = next((x for x in docs if x["_id"] == "pestreg/status"), {"_id": "pestreg/status", "d": {}})
-    jobs = [x for x in docs if x is not status and re.fullmatch(r"pestreg/\d{4,6}", x["_id"]) and due(x["d"], now_ms())][:most]
+    jobs = [x for x in docs if x is not status and re.fullmatch(r"pestreg/\d{4,6}", x["_id"]) and (due(x["d"], now_ms()) or again and x["d"].get("fails"))][:most]
     if not jobs and not status["d"].get("ok") and due(status["d"], now_ms()):
         jobs = [None]                               # nothing asked for yet: just see if the register answers
     n, good, err = 0, False, ""
@@ -140,9 +142,11 @@ def one_round(fetch=get, most=20):
 
 def main():
     log("ready")
+    first = True
     while True:
         try:
-            one_round()
+            one_round(again=first)
+            first = False
         except Exception as e:
             log("problem:", repr(e))
         time.sleep(EVERY)
